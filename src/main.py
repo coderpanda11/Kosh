@@ -5,9 +5,13 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-SRC = Path(__file__).resolve().parent
-if str(SRC) not in sys.path:
-    sys.path.insert(0, str(SRC))
+# Do not prepend paths when frozen. PyInstaller loads modules from its PYZ
+# archive; inserting _internal on sys.path makes "import config" look for a
+# loose config.py on disk and fail with ModuleNotFoundError.
+if not getattr(sys, "frozen", False):
+    SRC = Path(__file__).resolve().parent
+    if str(SRC) not in sys.path:
+        sys.path.insert(0, str(SRC))
 
 import tkinter as tk
 from tkinter import messagebox

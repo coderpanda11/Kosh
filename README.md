@@ -215,16 +215,14 @@ Set-ExecutionPolicy -Scope Process Bypass
 .\build.ps1
 ```
 
-`build.ps1` prefers `py -3.12` / `py -3.13`, then `python`, and fails if it cannot find Python 3.12+ or PyInstaller.
-
-If your installed Python is 3.11, either install 3.12+ or run the manual command in step 4 (PyInstaller works on 3.11).
+`build.ps1` prefers `py -3.12` / `py -3.13` / `py -3.11`, then `python`. Python 3.11 is enough to package.
 
 ### 4. Build manually (same result)
 
 From the project root:
 
 ```text
-python -m PyInstaller --noconfirm --clean --onedir --windowed --name Kosh --distpath dist --workpath build --add-data "assets;assets" --hidden-import tkinter --hidden-import sqlite3 src\main.py
+python -m PyInstaller --noconfirm --clean --onedir --windowed --name Kosh --distpath dist --workpath build --paths src --add-data "assets;assets" --hidden-import tkinter --hidden-import sqlite3 src\main.py
 ```
 
 Then create the portable data folders next to the exe:
@@ -259,7 +257,7 @@ dist\Kosh\
 One-file is slower to start (it unpacks on every launch). If you still want it:
 
 ```text
-python -m PyInstaller --noconfirm --clean --onefile --windowed --name Kosh --add-data "assets;assets" --hidden-import tkinter --hidden-import sqlite3 src\main.py
+python -m PyInstaller --noconfirm --clean --onefile --windowed --name Kosh --paths src --add-data "assets;assets" --hidden-import tkinter --hidden-import sqlite3 src\main.py
 ```
 
 Keep `data`, `backups`, and `logs` **next to** that single exe, not inside `_MEI`. Kosh writes beside `Kosh.exe`, not into the temp extract directory.
