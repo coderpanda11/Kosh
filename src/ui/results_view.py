@@ -31,6 +31,7 @@ class ResultsView(ttk.Frame):
         on_page: Callable[[int], None],
         on_sort: Callable[[str], None],
         on_filter_change: Callable[[], None],
+        on_remove: Callable[[], None] | None = None,
         colors: dict[str, str] | None = None,
     ):
         super().__init__(master)
@@ -39,6 +40,7 @@ class ResultsView(ttk.Frame):
         self.on_page = on_page
         self.on_sort = on_sort
         self.on_filter_change = on_filter_change
+        self.on_remove = on_remove
         self.colors = colors or {}
         self._images: list = []
         self._iid_to_id: dict[str, int] = {}
@@ -87,7 +89,7 @@ class ResultsView(ttk.Frame):
             table_frame,
             columns=COLUMNS[1:],
             show="tree headings",
-            selectmode="browse",
+            selectmode="extended",
         )
         self.tree.heading("#0", text="Name", command=lambda: self.on_sort("name"))
         self.tree.column("#0", width=260, stretch=True)
@@ -121,6 +123,7 @@ class ResultsView(ttk.Frame):
         self.apply_colors(self.colors)
         self.tree.bind("<Double-1>", self._dbl)
         self.tree.bind("<Return>", self._dbl)
+        self.tree.bind("<Delete>", self._delete_key)
         self.tree.bind("<Button-3>", self._right)
         self.tree.bind("<Button-2>", self._right)
 
@@ -132,10 +135,17 @@ class ResultsView(ttk.Frame):
         self.next_btn.pack(side=tk.LEFT, padx=8)
         self.page_label = ttk.Label(pager, text="", style="Muted.TLabel")
         self.page_label.pack(side=tk.LEFT, padx=8)
+        ttk.Button(
+            pager,
+            text="Remove from Kosh",
+            style="Danger.TButton",
+            command=self._delete_key,
+        ).pack(side=tk.RIGHT)
 
         self.empty = ttk.Label(
             self,
-            text="No matching items. Register a folder or adjust the search.",
+            text="No matching items. Register a folder or adjust the search. "
+            "Select items and use Remove from Kosh to drop them from the catalog only.",
             style="Muted.TLabel",
         )
 
@@ -222,23 +232,36 @@ class ResultsView(ttk.Frame):
         self.tree.tag_configure("even", background=colors.get("tree_even", "#F3F6FA"))
 
     def selected_id(self) -> int | None:
-        sel = self.tree.selection()
-        if not sel:
-            return None
-        return self._iid_to_id.get(sel[0])
+        ids = self.selected_ids()
+        return ids[0] if ids else None
+
+    def selected_ids(self) -> list[int]:
+        ids: list[int] = []
+        for iid in self.tree.selection():
+            entry_id = self._iid_to_id.get(iid)
+            if entry_id is not None:
+                ids.append(entry_id)
+        return ids
 
     def _dbl(self, _event: tk.Event | None = None) -> None:
         entry_id = self.selected_id()
         if entry_id is not None:
             self.on_open(entry_id)
 
+    def _delete_key(self, _event: tk.Event | None = None) -> str | None:
+        if self.on_remove:
+            self.on_remove()
+        return "break"
+
     def _right(self, event: tk.Event) -> None:
         iid = self.tree.identify_row(event.y)
-        if iid:
+        if not iid:
+            return
+        if iid not in self.tree.selection():
             self.tree.selection_set(iid)
-            entry_id = self._iid_to_id.get(iid)
-            if entry_id is not None:
-                self.on_context(entry_id, event.x_root, event.y_root)
+        entry_id = self._iid_to_id.get(iid)
+        if entry_id is not None:
+            self.on_context(entry_id, event.x_root, event.y_root)
 
     def _page_by(self, direction: int) -> None:
         new_offset = self._page.offset + direction * self._page.limit

@@ -1,4 +1,4 @@
-# FileHub development checklist
+# Kosh development checklist
 
 Status is based on code that exists in this repository and tests that have been executed.
 
@@ -24,9 +24,11 @@ Status is based on code that exists in this repository and tests that have been 
 
 - Iterative walk, reparse-point skip, containment check, access-error counting.
 
-## 6. Database-backed search — done
+## 6. Database-backed search — done (Phase 1)
 
 - Parameterized LIKE with escaped wildcards, filters, pagination, SQL sort.
+- User-chosen method: names/paths, names & tags, file contents, or all three.
+- Scan extracts allow-listed text into `entry_content`; FTS5 when SQLite provides it.
 
 ## 7. Windows file operations — done
 
@@ -63,7 +65,7 @@ Status is based on code that exists in this repository and tests that have been 
 
 ## 15. Performance and security review — done (lightweight)
 
-- See README security section. FTS5 not enabled; LIKE was fast enough on the 1000-file synthetic tree.
+- See README security section. Content index + FTS5 (LIKE fallback). LIKE was fast enough on the 1000-file synthetic tree.
 
 ## 16. Portable packaging — scripts ready, build unverified on this machine
 
@@ -73,3 +75,7 @@ Status is based on code that exists in this repository and tests that have been 
 ## 17. Documentation — done
 
 - `README.md` (this checklist, architecture, launch, packaging, limitations).
+
+## 18. Branding as Kosh — done
+
+- App name Kosh, replaceable `assets/logo.png` / `logo.jpg` and `assets/branding.json`.

@@ -5,6 +5,7 @@ from __future__ import annotations
 import tkinter as tk
 from typing import Callable
 
+from branding import logo_path, tagline
 from config import APP_NAME
 
 NAV_ITEMS = [
@@ -23,6 +24,7 @@ NAV_ITEMS = [
 ICON_FONT = ("Segoe MDL2 Assets", 12)
 TEXT_FONT = ("Segoe UI", 10)
 TEXT_ACTIVE = ("Segoe UI Semibold", 10)
+LOGO_PX = 56
 
 
 class Sidebar(tk.Frame):
@@ -40,21 +42,36 @@ class Sidebar(tk.Frame):
         self._active = "dashboard"
         self._brand_frames: list[tk.Frame] = []
         self._brand_labels: list[tk.Label] = []
+        self._logo_image = self._load_logo()
 
         brand = tk.Frame(self, bg=colors["sidebar"])
         brand.pack(fill=tk.X, padx=16, pady=(18, 16))
         mark_row = tk.Frame(brand, bg=colors["sidebar"])
         mark_row.pack(fill=tk.X)
-        self._mark = tk.Label(
-            mark_row,
-            text="Fh",
-            bg=colors["accent"],
-            fg="#FFFFFF",
-            font=("Segoe UI Semibold", 11),
-            width=3,
-            pady=6,
-        )
-        self._mark.pack(side=tk.LEFT)
+
+        self._logo_wrap = tk.Frame(mark_row, bg=colors["sidebar_accent"], padx=2, pady=2)
+        self._logo_wrap.pack(side=tk.LEFT)
+        self._logo_inner = tk.Frame(self._logo_wrap, bg=colors["sidebar"])
+        self._logo_inner.pack()
+        if self._logo_image is not None:
+            self._mark = tk.Label(
+                self._logo_inner,
+                image=self._logo_image,
+                bg=colors["sidebar"],
+                bd=0,
+            )
+        else:
+            self._mark = tk.Label(
+                self._logo_inner,
+                text="K",
+                bg=colors["accent"],
+                fg="#FFFFFF",
+                font=("Segoe UI Semibold", 16),
+                width=3,
+                pady=8,
+            )
+        self._mark.pack()
+
         titles = tk.Frame(mark_row, bg=colors["sidebar"])
         titles.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(10, 0))
         title = tk.Label(
@@ -62,20 +79,22 @@ class Sidebar(tk.Frame):
             text=APP_NAME,
             bg=colors["sidebar"],
             fg=colors["sidebar_text"],
-            font=("Segoe UI Semibold", 14),
+            font=("Segoe UI Semibold", 16),
             anchor="w",
         )
         title.pack(fill=tk.X)
         subtitle = tk.Label(
             titles,
-            text="Local file catalog",
+            text=tagline(),
             bg=colors["sidebar"],
             fg=colors["sidebar_muted"],
             font=("Segoe UI", 8),
             anchor="w",
+            wraplength=140,
+            justify="left",
         )
         subtitle.pack(fill=tk.X)
-        self._brand_frames = [brand, mark_row, titles]
+        self._brand_frames = [brand, mark_row, titles, self._logo_wrap, self._logo_inner]
         self._brand_labels = [title, subtitle]
 
         self._rule = tk.Frame(self, bg=colors["sidebar_accent"], height=2)
@@ -84,6 +103,22 @@ class Sidebar(tk.Frame):
         for key, label, glyph in NAV_ITEMS:
             self._add_item(key, label, glyph)
         self.set_active(self._active)
+
+    def _load_logo(self) -> tk.PhotoImage | None:
+        path = logo_path()
+        if path is None:
+            return None
+        try:
+            image = tk.PhotoImage(file=str(path))
+        except tk.TclError:
+            return None
+        width, height = image.width(), image.height()
+        if width <= 0 or height <= 0:
+            return None
+        factor = max(1, max(width, height) // LOGO_PX)
+        if factor > 1:
+            image = image.subsample(factor, factor)
+        return image
 
     def _add_item(self, key: str, label: str, glyph: str) -> None:
         colors = self.colors
@@ -132,7 +167,12 @@ class Sidebar(tk.Frame):
         self.configure(bg=colors["sidebar"])
         for frame in self._brand_frames:
             frame.configure(bg=colors["sidebar"])
-        self._mark.configure(bg=colors["accent"], fg="#FFFFFF")
+        self._logo_wrap.configure(bg=colors["sidebar_accent"])
+        self._logo_inner.configure(bg=colors["sidebar"])
+        if self._logo_image is not None:
+            self._mark.configure(bg=colors["sidebar"])
+        else:
+            self._mark.configure(bg=colors["accent"], fg="#FFFFFF")
         self._brand_labels[0].configure(bg=colors["sidebar"], fg=colors["sidebar_text"])
         self._brand_labels[1].configure(bg=colors["sidebar"], fg=colors["sidebar_muted"])
         self._rule.configure(bg=colors["sidebar_accent"])

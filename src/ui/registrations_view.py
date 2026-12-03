@@ -63,7 +63,7 @@ class RegistrationsView(ttk.Frame):
             side=tk.LEFT
         )
         ttk.Button(
-            btns, text="Remove from FileHub", style="Danger.TButton",
+            btns, text="Remove from Kosh", style="Danger.TButton",
             command=lambda: self._call(on_remove),
         ).pack(side=tk.LEFT, padx=8)
         self._on_open = on_open

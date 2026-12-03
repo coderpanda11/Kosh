@@ -1,4 +1,4 @@
-"""Main FileHub window: layout, navigation, search, and scan event pump."""
+"""Main Kosh window: layout, navigation, search, and scan event pump."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from config import APP_NAME, QUEUE_POLL_MS, SEARCH_DEBOUNCE_MS, SEARCH_PAGE_SIZE
 from database import Database
 from file_operations import FileOperationError, inspect_path, open_containing_folder, open_path
 from models import SearchQuery
+from search import SEARCH_HINTS, SEARCH_MODES, mode_key, mode_label
 from paths import backups_dir
 from scan_manager import ScanBusyError, ScanManager
 from ui.backup_view import BackupView
@@ -47,7 +48,10 @@ class MainWindow:
         self.settings = settings
         self.scan_manager = ScanManager(db.db_path)
         self.colors = apply_theme(root, settings.get("theme", "light"))
-        self.query = SearchQuery(limit=int(settings.get("page_size", SEARCH_PAGE_SIZE)))
+        self.query = SearchQuery(
+            limit=int(settings.get("page_size", SEARCH_PAGE_SIZE)),
+            mode=str(settings.get("search_mode") or "all"),
+        )
         self.nav = "dashboard"
         self._search_after: str | None = None
         self._poll_after: str | None = None
@@ -81,7 +85,7 @@ class MainWindow:
         top = ttk.Frame(shell, style="Toolbar.TFrame", padding=(16, 12, 16, 10))
         top.grid(row=0, column=0, sticky="ew")
         top.columnconfigure(1, weight=1)
-        self._search_hint = "Search files, folders, and paths"
+        self._search_hint = SEARCH_HINTS.get(self.query.mode, SEARCH_HINTS["all"])
         self._search_placeholder = True
         self.search_var = tk.StringVar(value=self._search_hint)
         self._search_icon = tk.Label(
@@ -93,20 +97,30 @@ class MainWindow:
         )
         self._search_icon.grid(row=0, column=0, padx=(0, 8))
         search = ttk.Entry(top, textvariable=self.search_var, style="Search.TEntry")
-        search.grid(row=0, column=1, sticky="ew", padx=(0, 12))
+        search.grid(row=0, column=1, sticky="ew", padx=(0, 8))
         search.bind("<KeyRelease>", self._on_search_key)
         search.bind("<Return>", lambda _e: self._run_search())
         search.bind("<FocusIn>", self._search_focus_in)
         search.bind("<FocusOut>", self._search_focus_out)
         self.search_entry = search
+        self.mode_var = tk.StringVar(value=mode_label(self.query.mode))
+        self._mode_combo = ttk.Combobox(
+            top,
+            textvariable=self.mode_var,
+            values=[label for _key, label in SEARCH_MODES],
+            state="readonly",
+            width=24,
+        )
+        self._mode_combo.grid(row=0, column=2, padx=(0, 12))
+        self._mode_combo.bind("<<ComboboxSelected>>", self._on_mode_change)
         ttk.Button(
             top, text="Add File", style="Accent.TButton", command=lambda: self._add("file")
-        ).grid(row=0, column=2, padx=3)
+        ).grid(row=0, column=3, padx=3)
         ttk.Button(top, text="Add Folder", command=lambda: self._add("folder")).grid(
-            row=0, column=3, padx=3
+            row=0, column=4, padx=3
         )
         ttk.Button(top, text="Refresh", command=self._refresh_clicked).grid(
-            row=0, column=4, padx=3
+            row=0, column=5, padx=3
         )
 
         self.content = ttk.Frame(shell, padding=(16, 4, 16, 8))
@@ -124,6 +138,7 @@ class MainWindow:
             on_page=self._change_page,
             on_sort=self._change_sort,
             on_filter_change=self._filters_changed,
+            on_remove=self._remove_selected,
             colors=self.colors,
         )
         self.registrations = RegistrationsView(
@@ -202,8 +217,9 @@ class MainWindow:
         self._context.add_command(label="Check availability", command=self._ctx_check)
         self._context.add_separator()
         self._context.add_command(
-            label="Remove from FileHub", command=self._ctx_remove
+            label="Remove from Kosh", command=self._remove_selected
         )
+        self._ctx_remove_index = self._context.index("end")
         self._ctx_id: int | None = None
 
     def _show(self, name: str) -> None:
@@ -283,6 +299,20 @@ class MainWindow:
             self._search_placeholder = True
             self.search_var.set(self._search_hint)
 
+    def _on_mode_change(self, _event: tk.Event | None = None) -> None:
+        mode = mode_key(self.mode_var.get())
+        self.query.mode = mode
+        self.settings["search_mode"] = mode
+        save_settings(self.settings)
+        hint = SEARCH_HINTS.get(mode, SEARCH_HINTS["all"])
+        if self._search_placeholder:
+            self._search_hint = hint
+            self.search_var.set(hint)
+        else:
+            self._search_hint = hint
+        self.query.offset = 0
+        self._run_search()
+
     def _on_search_key(self, _event: tk.Event) -> None:
         if self._search_placeholder:
             return
@@ -324,6 +354,7 @@ class MainWindow:
     def _run_search(self) -> None:
         self._search_after = None
         self.query.text = self._search_text()
+        self.query.mode = mode_key(self.mode_var.get())
         if self.nav == "dashboard" and self.query.text.strip():
             self.query.kind = None
             self.query.favorites_only = False
@@ -514,6 +545,7 @@ class MainWindow:
         self.query = SearchQuery(
             path_contains=reg.path,
             limit=self.query.limit,
+            mode=self.query.mode,
         )
         self.results.set_title(reg.path, "Indexed items under this registration.")
         self._show("files")
@@ -521,7 +553,10 @@ class MainWindow:
 
     def _show_context(self, entry_id: int, x: int, y: int) -> None:
         self._ctx_id = entry_id
+        n = len(self.results.selected_ids())
+        label = "Remove from Kosh" if n <= 1 else f"Remove {n} items from Kosh"
         if self._context:
+            self._context.entryconfigure(self._ctx_remove_index, label=label)
             self._context.tk_popup(x, y)
 
     def _ctx_entry(self):
@@ -580,19 +615,40 @@ class MainWindow:
         else:
             show_error(self.root, f"Not accessible.\n\n{entry.path}")
 
-    def _ctx_remove(self) -> None:
-        entry = self._ctx_entry()
-        if not entry:
+    def _remove_selected(self) -> None:
+        ids = self.results.selected_ids()
+        if not ids and self._ctx_id is not None:
+            ids = [self._ctx_id]
+        if not ids:
+            show_info(
+                self.root,
+                "Select one or more files or folders first.\n\n"
+                "Tip: Ctrl+click or Shift+click to select several items.",
+            )
             return
-        if not confirm(
-            self.root,
-            "Remove from FileHub",
-            f"Remove '{entry.name}' from the catalog?\n\nThe original file is not deleted.",
-        ):
+        if self.scan_manager.busy:
+            show_error(self.root, "Wait for the current scan to finish.")
             return
-        self.db.delete_entry(entry.id)
+        if len(ids) == 1:
+            entry = self.db.get_entry(ids[0])
+            name = entry.name if entry else "this item"
+            message = (
+                f"Remove '{name}' from Kosh?\n\n"
+                "The original file or folder stays on disk. Only the catalog entry is removed."
+            )
+        else:
+            message = (
+                f"Remove {len(ids)} items from Kosh?\n\n"
+                "Original files and folders stay on disk. Only catalog entries are removed.\n\n"
+                "If an item still sits inside a registered folder, a later Rescan can list it again. "
+                "To keep a whole location out of Kosh, remove it under Registered Locations."
+            )
+        if not confirm(self.root, "Remove from Kosh", message):
+            return
+        removed = self.db.remove_from_catalog(ids)
         self._run_search()
         self._update_index_count()
+        self._set_status(f"Removed {removed} item(s) from Kosh. Original files were not deleted.")
 
     def _edit_entry(self, entry_id: int) -> None:
         entry = self.db.get_entry(entry_id)
@@ -630,7 +686,7 @@ class MainWindow:
         if not confirm(
             self.root,
             "Remove registration",
-            f"Remove this location from FileHub?\n\n{reg.path}\n\n"
+            f"Remove this location from Kosh?\n\n{reg.path}\n\n"
             "Original files are not deleted. Entries that only belong to this "
             "location will leave the catalog.",
         ):

@@ -20,7 +20,7 @@ class BackupError(RuntimeError):
 
 
 def _timestamp_name() -> str:
-    return datetime.now().strftime("filehub-%Y%m%d-%H%M%S.db")
+    return datetime.now().strftime("kosh-%Y%m%d-%H%M%S.db")
 
 
 def create_backup(
@@ -103,18 +103,31 @@ def restore_backup(
     create_backup(live_db, recovery, note="Automatic recovery snapshot before restore")
 
     live_path = Path(live_db.db_path)
-    live_db.close()
+    staging = live_path.with_name(live_path.name + ".restore.tmp")
+    if staging.exists():
+        staging.unlink()
 
-    dest_conn = sqlite3.connect(str(live_path))
+    dest_conn = sqlite3.connect(str(staging))
     src_conn = sqlite3.connect(str(source))
     try:
         src_conn.backup(dest_conn)
     except sqlite3.Error as exc:
         dest_conn.close()
         src_conn.close()
+        if staging.exists():
+            staging.unlink()
         raise BackupError(f"Restore failed: {exc}") from exc
     dest_conn.close()
     src_conn.close()
+
+    live_db.close()
+    for sidecar in (Path(str(live_path) + "-wal"), Path(str(live_path) + "-shm")):
+        if sidecar.exists():
+            try:
+                sidecar.unlink()
+            except OSError:
+                pass
+    staging.replace(live_path)
 
     logger.info("Database restored from backup")
     return recovery

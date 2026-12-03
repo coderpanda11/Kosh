@@ -91,7 +91,7 @@ class ScanManager:
             thread = threading.Thread(
                 target=self._run,
                 args=(work,),
-                name="FileHubScanner",
+                name="KoshScanner",
                 daemon=True,
             )
             self._thread = thread

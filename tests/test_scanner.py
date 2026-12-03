@@ -6,8 +6,8 @@ from unittest import mock
 
 from helpers import TempDbTest, make_tree
 from scan_manager import ScanManager
-from scanner import walk_registered
-from utils import normalize_path_key
+from scanner import register_path, walk_registered
+from utils import is_drive_root, normalize_path_key
 
 
 class ScannerTests(TempDbTest):
@@ -86,6 +86,20 @@ class ScannerTests(TempDbTest):
         self.assertIn("a.txt", items)
         self.assertNotIn("other", items)
         self.assertNotIn("b.txt", items)
+
+    def test_refuses_reparse_root(self) -> None:
+        make_tree(self.tree, {"a.txt": "a"})
+        with mock.patch("scanner.is_path_reparse_point", return_value=True):
+            items = [
+                item for item in walk_registered(str(self.tree), "folder") if item != "error"
+            ]
+            self.assertEqual(items, [])
+            with self.assertRaises(ValueError):
+                register_path(self.db, str(self.tree), "folder")
+
+    def test_drive_root_detection(self) -> None:
+        self.assertTrue(is_drive_root("C:\\"))
+        self.assertFalse(is_drive_root(str(self.tree)))
 
     def test_walk_does_not_leave_root(self) -> None:
         make_tree(self.tree, {"inside.txt": "1"})

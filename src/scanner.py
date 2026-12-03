@@ -18,7 +18,9 @@ from database import Database
 from models import FsItem, Registration
 from paths import long_path
 from utils import (
+    REPARSE_REFUSED,
     extension_of,
+    is_path_reparse_point,
     is_reparse_point,
     is_under_root,
     normalize_path_key,
@@ -86,6 +88,9 @@ def walk_registered(
     Yields the registered root first, then descendants for folders.
     """
     root_abs = os.path.abspath(root)
+    if is_path_reparse_point(root_abs):
+        # SECURITY: do not scandir a junction/symlink root (that would index the target).
+        return
     root_name = os.path.basename(root_abs.rstrip("\\/")) or root_abs
     yield _stat_item(root_abs, root_name, kind_hint=kind)
 
@@ -189,6 +194,14 @@ def index_registration(
         logger.info("Scan failed (inaccessible) registration_id=%s", registration.id)
         return ScanResult(status="failed", errors=1, message=msg, scan_id=scan_id)
 
+    if is_path_reparse_point(root):
+        generation = db.next_generation(registration.id)
+        scan_id = db.start_scan(registration.id, generation)
+        db.finish_scan(scan_id, "failed", 0, 0, 1, REPARSE_REFUSED)
+        db.set_registration_last_scan(registration.id, scan_id)
+        logger.info("Scan refused reparse root registration_id=%s", registration.id)
+        return ScanResult(status="failed", errors=1, message=REPARSE_REFUSED, scan_id=scan_id)
+
     db.set_registration_available(registration.id, True)
     generation = db.next_generation(registration.id)
     scan_id = db.start_scan(registration.id, generation)
@@ -225,6 +238,14 @@ def index_registration(
                 indexed_at=indexed_at,
             )
             db.link_entry_registration(entry_id, registration.id)
+            if item.kind == "file":
+                db.index_file_content(
+                    entry_id,
+                    item.path,
+                    item.size_bytes,
+                    item.mtime,
+                    item.extension,
+                )
             if item.kind == "folder":
                 folders_seen += 1
             else:
@@ -318,6 +339,8 @@ def register_path(
     if db.get_registration_by_key(path_key):
         raise ValueError("That location is already registered.")
     abs_path = os.path.abspath(path)
+    if is_path_reparse_point(abs_path):
+        raise ValueError(REPARSE_REFUSED)
     if kind == "folder" and not os.path.isdir(abs_path):
         raise FileNotFoundError("Folder is not accessible.")
     if kind == "file" and not os.path.isfile(abs_path):

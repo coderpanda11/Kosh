@@ -1,1 +1,1 @@
-"""FileHub automated tests."""
+"""Kosh automated tests."""

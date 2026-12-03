@@ -12,11 +12,12 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
+from branding import app_name
 from paths import settings_path
 
-APP_NAME = "FileHub"
-APP_VERSION = "1.0.0"
-SCHEMA_VERSION = 1
+APP_NAME = app_name()
+APP_VERSION = "1.1.0"
+SCHEMA_VERSION = 2
 
 DEFAULT_CATEGORIES = (
     "Documents",
@@ -65,6 +66,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "record_recent": True,
     "confirm_executables": True,
     "page_size": SEARCH_PAGE_SIZE,
+    "search_mode": "all",
 }
 
 

@@ -20,10 +20,10 @@ def is_frozen() -> bool:
 
 
 def app_root() -> Path:
-    """Directory that owns the portable FileHub layout.
+    """Directory that owns the portable Kosh layout.
 
     Development: the project root (parent of ``src/``).
-    Frozen onedir: the directory containing ``FileHub.exe``.
+    Frozen onedir: the directory containing ``Kosh.exe``.
     """
     if is_frozen():
         return Path(sys.executable).resolve().parent
@@ -31,13 +31,24 @@ def app_root() -> Path:
 
 
 def resource_dir() -> Path:
-    """Read-only bundled resources (icons, etc.)."""
+    """Branding and logos.
+
+    Prefer ``assets/`` next to the app (or project root) so a fork can replace
+    ``logo.png`` / ``branding.json`` without unpacking PyInstaller's ``_internal``.
+    Fall back to the bundled copy inside ``_MEIPASS``.
+    """
+    local = app_root() / "assets"
+    if local.is_dir() and (
+        (local / "branding.json").is_file()
+        or (local / "logo.png").is_file()
+        or (local / "logo.jpg").is_file()
+    ):
+        return local
     meipass = getattr(sys, "_MEIPASS", None)
     if is_frozen() and meipass:
-        bundled = Path(meipass)
-        assets = bundled / "assets"
-        return assets if assets.is_dir() else bundled
-    return app_root() / "assets"
+        bundled = Path(meipass) / "assets"
+        return bundled if bundled.is_dir() else Path(meipass)
+    return local
 
 
 def data_dir() -> Path:
@@ -53,7 +64,12 @@ def logs_dir() -> Path:
 
 
 def database_path() -> Path:
-    return data_dir() / "filehub.db"
+    """Prefer kosh.db; keep an existing filehub.db so catalogs survive the rename."""
+    kosh = data_dir() / "kosh.db"
+    legacy = data_dir() / "filehub.db"
+    if kosh.exists() or not legacy.exists():
+        return kosh
+    return legacy
 
 
 def settings_path() -> Path:
@@ -61,7 +77,7 @@ def settings_path() -> Path:
 
 
 def _is_writable(directory: Path) -> bool:
-    probe = directory / ".filehub_write_test"
+    probe = directory / ".kosh_write_test"
     try:
         directory.mkdir(parents=True, exist_ok=True)
         probe.write_text("ok", encoding="utf-8")
@@ -86,9 +102,9 @@ def ensure_writable_layout() -> None:
     for directory in (data_dir(), backups_dir(), logs_dir()):
         if not _is_writable(directory):
             raise DataDirectoryError(
-                f"FileHub cannot write to '{directory}'. "
+                f"Kosh cannot write to '{directory}'. "
                 "The portable folder must be writable. "
-                "Move FileHub to a writable location (for example your user "
+                "Move Kosh to a writable location (for example your user "
                 "Documents folder) and try again. Data is not stored elsewhere."
             )
 

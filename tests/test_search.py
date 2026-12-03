@@ -11,7 +11,10 @@ class SearchTests(TempDbTest):
         make_tree(
             self.tree,
             {
-                "Reports": {"audit.pdf": "a", "notes.txt": "n"},
+                "Reports": {
+                    "audit.pdf": "a",
+                    "notes.txt": "unique-kosh-payload tungsten",
+                },
                 "Tools": {"app.exe": "x"},
             },
         )
@@ -61,3 +64,19 @@ class SearchTests(TempDbTest):
         by_size = self.db.search(SearchQuery(kind="file", sort="size", descending=True))
         sizes = [r.size_bytes or 0 for r in by_size.rows]
         self.assertEqual(sizes, sorted(sizes, reverse=True))
+
+    def test_search_mode_contents_vs_names(self) -> None:
+        by_body = self.db.search(SearchQuery(text="tungsten", mode="contents"))
+        self.assertTrue(any(r.name == "notes.txt" for r in by_body.rows))
+        by_name = self.db.search(SearchQuery(text="tungsten", mode="names"))
+        self.assertFalse(any(r.name == "notes.txt" for r in by_name.rows))
+        named = self.db.search(SearchQuery(text="notes", mode="names"))
+        self.assertTrue(any(r.name == "notes.txt" for r in named.rows))
+
+    def test_search_mode_names_and_tags(self) -> None:
+        tagged = self.db.search(SearchQuery(text="finance", mode="names_tags"))
+        self.assertTrue(any(r.name == "audit.pdf" for r in tagged.rows))
+        names_only = self.db.search(SearchQuery(text="finance", mode="names"))
+        self.assertFalse(any(r.name == "audit.pdf" for r in names_only.rows))
+        both = self.db.search(SearchQuery(text="tungsten", mode="all"))
+        self.assertTrue(any(r.name == "notes.txt" for r in both.rows))

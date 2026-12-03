@@ -1,4 +1,4 @@
-# FileHub runtime uses the Python 3.12+ standard library only
+# Kosh runtime uses the Python 3.12+ standard library only
 # (tkinter, sqlite3, pathlib, threading, logging, unittest, ...).
 #
 # Packaging dependency — install on the build machine, not required to run from source:

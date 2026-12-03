@@ -1,4 +1,4 @@
-"""Programmatic icons so FileHub stays offline with no image assets."""
+"""Programmatic icons so Kosh stays offline without extra icon packs."""
 
 from __future__ import annotations
 

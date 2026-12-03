@@ -6,7 +6,7 @@ import tkinter as tk
 import unittest
 
 from helpers import TempDbTest, make_tree
-from config import load_settings
+from config import APP_NAME, load_settings
 from ui.main_window import MainWindow
 
 
@@ -20,7 +20,8 @@ class GuiSmokeTests(TempDbTest):
             window = MainWindow(root, self.db, load_settings())
             root.update_idletasks()
             root.update()
-            self.assertEqual(root.title(), "FileHub")
+            self.assertEqual(root.title(), APP_NAME)
+            self.assertTrue(hasattr(window.sidebar, "_logo_image"))
             window.scan_manager.shutdown(timeout=1.0)
             if window._poll_after:
                 root.after_cancel(window._poll_after)

@@ -9,7 +9,14 @@ from typing import Any, Callable
 
 from config import APP_NAME, APP_VERSION
 from models import Category, Entry, Registration
-from utils import format_size, format_timestamp, parse_tags
+from utils import (
+    REPARSE_REFUSED,
+    format_size,
+    format_timestamp,
+    is_drive_root,
+    is_path_reparse_point,
+    parse_tags,
+)
 
 
 def center_on_parent(window: tk.Toplevel, parent: tk.Tk | tk.Toplevel) -> None:
@@ -27,11 +34,11 @@ def confirm(parent: tk.Misc, title: str, message: str) -> bool:
     return messagebox.askyesno(title, message, parent=parent)
 
 
-def show_error(parent: tk.Misc, message: str, title: str = "FileHub") -> None:
+def show_error(parent: tk.Misc, message: str, title: str = APP_NAME) -> None:
     messagebox.showerror(title, message, parent=parent)
 
 
-def show_info(parent: tk.Misc, message: str, title: str = "FileHub") -> None:
+def show_info(parent: tk.Misc, message: str, title: str = APP_NAME) -> None:
     messagebox.showinfo(title, message, parent=parent)
 
 
@@ -40,7 +47,7 @@ def warn_executable(parent: tk.Misc, path: str) -> bool:
     return messagebox.askyesno(
         "Open executable or script?",
         f"'{name}' looks like an executable or script.\n\n"
-        "FileHub will ask Windows to launch it with the associated application.\n"
+        "Kosh will ask Windows to launch it with the associated application.\n"
         "Only continue if you trust this file.\n\nOpen it?",
         parent=parent,
         icon="warning",
@@ -137,6 +144,19 @@ class RegistrationDialog(tk.Toplevel):
         if self.kind == "file" and not os.path.isfile(path):
             show_error(self, "That path is not an accessible file.")
             return
+        if is_path_reparse_point(path):
+            show_error(self, REPARSE_REFUSED)
+            return
+        if self.kind == "folder" and is_drive_root(path):
+            if not messagebox.askyesno(
+                "Register an entire drive?",
+                "That path is a drive root. Kosh will index every accessible "
+                "folder under it. This can take a long time and produce a large catalog.\n\n"
+                "Continue?",
+                parent=self,
+                icon="warning",
+            ):
+                return
         cat_name = self.category_var.get()
         self.result = {
             "path": path,
@@ -318,7 +338,7 @@ def about_dialog(parent: tk.Tk) -> None:
         f"About {APP_NAME}",
         f"{APP_NAME} {APP_VERSION}\n\n"
         "Offline portable catalog for files and folders on this computer.\n"
-        "Original files are never moved, renamed, or deleted by FileHub.\n\n"
+        "Original files are never moved, renamed, or deleted by Kosh.\n\n"
         "The catalog database and its backups may contain filenames, folder "
         "paths, tags and descriptions. Ordinary SQLite storage is not encryption.",
         parent=parent,

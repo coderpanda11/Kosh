@@ -1,1 +1,1 @@
-"""FileHub application package."""
+"""Kosh application package."""

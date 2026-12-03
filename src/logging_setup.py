@@ -8,7 +8,7 @@ from pathlib import Path
 
 from paths import logs_dir
 
-LOG_NAME = "filehub"
+LOG_NAME = "kosh"
 MAX_BYTES = 1_000_000
 BACKUP_COUNT = 5
 
@@ -20,7 +20,7 @@ def setup_logging(level: int = logging.INFO) -> logging.Logger:
     logger.setLevel(level)
     logger.propagate = False
 
-    log_path: Path = logs_dir() / "filehub.log"
+    log_path: Path = logs_dir() / "kosh.log"
     file_handler = RotatingFileHandler(
         log_path,
         maxBytes=MAX_BYTES,

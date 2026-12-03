@@ -12,7 +12,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 
-from utils import is_executable_or_script
+from utils import REPARSE_REFUSED, is_executable_or_script, is_path_reparse_point
 
 
 class FileOperationError(RuntimeError):
@@ -42,6 +42,8 @@ def inspect_path(path: str) -> PathStatus:
 def open_path(path: str) -> None:
     if not os.path.exists(path):
         raise FileOperationError("The original path is not accessible.")
+    if is_path_reparse_point(path):
+        raise FileOperationError(REPARSE_REFUSED)
     if os.name == "nt":
         os.startfile(path)  # type: ignore[attr-defined]
         return
@@ -52,9 +54,13 @@ def open_path(path: str) -> None:
 
 
 def open_containing_folder(path: str) -> None:
+    if is_path_reparse_point(path):
+        raise FileOperationError(REPARSE_REFUSED)
     folder = path if os.path.isdir(path) else os.path.dirname(path)
     if not folder or not os.path.isdir(folder):
         raise FileOperationError("The containing folder is not accessible.")
+    if is_path_reparse_point(folder):
+        raise FileOperationError(REPARSE_REFUSED)
     if os.name == "nt":
         if os.path.isfile(path):
             # Argument list only — never shell=True.
@@ -71,4 +77,6 @@ def open_containing_folder(path: str) -> None:
 def open_folder(path: str) -> None:
     if not os.path.isdir(path):
         raise FileOperationError("That location is not an accessible folder.")
+    if is_path_reparse_point(path):
+        raise FileOperationError(REPARSE_REFUSED)
     open_path(path)

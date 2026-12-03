@@ -17,6 +17,10 @@ from config import EXECUTABLE_EXTENSIONS
 # Windows FILE_ATTRIBUTE_REPARSE_POINT
 _REPARSE = 0x400
 
+REPARSE_REFUSED = (
+    "Kosh does not follow junctions, symbolic links, or other reparse points."
+)
+
 
 def now_ts() -> int:
     return int(time.time())
@@ -96,6 +100,30 @@ def is_reparse_point(dir_entry: os.DirEntry[str]) -> bool:
     if attrs & _REPARSE:
         return True
     return stat.S_ISLNK(st.st_mode)
+
+
+def is_path_reparse_point(path: str | os.PathLike[str]) -> bool:
+    """True if the path itself is a symlink, junction, or other reparse point."""
+    raw = os.fspath(path)
+    try:
+        if os.path.islink(raw):
+            return True
+        st = os.lstat(raw)
+    except OSError:
+        return False
+    attrs = getattr(st, "st_file_attributes", 0)
+    if attrs & _REPARSE:
+        return True
+    return stat.S_ISLNK(st.st_mode)
+
+
+def is_drive_root(path: str | os.PathLike[str]) -> bool:
+    """True for a Windows volume root such as C:\\. Not a UNC share root."""
+    abs_path = os.path.abspath(os.fspath(path))
+    drive, tail = os.path.splitdrive(abs_path)
+    if not drive:
+        return False
+    return tail.replace("/", "\\").strip("\\") == ""
 
 
 def is_executable_or_script(path: str) -> bool:

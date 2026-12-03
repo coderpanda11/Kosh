@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from config import DEFAULT_CATEGORIES, RECENT_ACCESS_LIMIT, SCHEMA_VERSION
+from content import extract_text, fts_match_query
 from models import (
     Category,
     DashboardStats,
@@ -159,11 +160,24 @@ CREATE INDEX IF NOT EXISTS idx_recent_accessed ON recent_access(accessed_at DESC
 CREATE INDEX IF NOT EXISTS idx_scans_started ON scans(started_at DESC);
 """
 
+SCHEMA_V2 = """
+CREATE TABLE IF NOT EXISTS entry_content (
+    entry_id INTEGER PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE,
+    body TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'skip',
+    source_mtime INTEGER,
+    source_size INTEGER,
+    extracted_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_content_status ON entry_content(status);
+"""
+
 
 class Database:
     def __init__(self, db_path: str | Path):
         self.db_path = Path(db_path)
         self.conn = _connect(self.db_path)
+        self.has_fts = False
         self.migrate()
 
     def reconnect(self) -> None:
@@ -172,6 +186,7 @@ class Database:
         except sqlite3.Error:
             pass
         self.conn = _connect(self.db_path)
+        self.has_fts = self._fts_available()
 
     def close(self) -> None:
         try:
@@ -192,7 +207,7 @@ class Database:
             try:
                 self.conn.execute(
                     "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
-                    (SCHEMA_VERSION, ts),
+                    (1, ts),
                 )
                 for name in DEFAULT_CATEGORIES:
                     self.conn.execute(
@@ -200,9 +215,51 @@ class Database:
                         (name, ts),
                     )
                 self.conn.execute("COMMIT")
+                current = 1
             except Exception:
                 self.rollback()
                 raise
+        if current < 2:
+            self._migrate_v2()
+        self.has_fts = self._fts_available()
+
+    def _migrate_v2(self) -> None:
+        self.conn.executescript(SCHEMA_V2)
+        self._enable_fts()
+        self.conn.execute(
+            "INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+            (SCHEMA_VERSION, now_ts()),
+        )
+
+    def _enable_fts(self) -> bool:
+        try:
+            self.conn.execute(
+                """
+                CREATE VIRTUAL TABLE IF NOT EXISTS entry_fts USING fts5(
+                    body,
+                    content='entry_content',
+                    content_rowid='entry_id',
+                    tokenize='unicode61'
+                )
+                """
+            )
+            return True
+        except sqlite3.OperationalError:
+            return False
+
+    def _fts_available(self) -> bool:
+        row = self.conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type IN ('table', 'view') AND name = 'entry_fts'"
+        ).fetchone()
+        return row is not None
+
+    def _fts_delete(self, entry_id: int) -> None:
+        if not self.has_fts:
+            return
+        try:
+            self.conn.execute("DELETE FROM entry_fts WHERE rowid = ?", (entry_id,))
+        except sqlite3.Error:
+            pass
 
     def begin(self) -> None:
         self.conn.execute("BEGIN")
@@ -399,6 +456,8 @@ class Database:
             )
             deleted = 0
             if orphan_ids:
+                for eid in orphan_ids:
+                    self._fts_delete(eid)
                 placeholders = ",".join("?" * len(orphan_ids))
                 self.conn.execute(
                     f"DELETE FROM entries WHERE id IN ({placeholders})",
@@ -646,8 +705,102 @@ class Database:
         self.set_entry_tags(entry_id, parse_tags(raw))
 
     def delete_entry(self, entry_id: int) -> None:
-        """Remove from catalog only."""
+        """Remove from catalog only. Never touches the filesystem."""
+        self._fts_delete(entry_id)
         self.conn.execute("DELETE FROM entries WHERE id = ?", (entry_id,))
+
+    def index_file_content(
+        self,
+        entry_id: int,
+        path: str,
+        size_bytes: int | None,
+        mtime: int | None,
+        extension: str = "",
+    ) -> None:
+        row = self.conn.execute(
+            """
+            SELECT source_mtime, source_size FROM entry_content WHERE entry_id = ?
+            """,
+            (entry_id,),
+        ).fetchone()
+        if (
+            row is not None
+            and row["source_mtime"] == mtime
+            and row["source_size"] == size_bytes
+        ):
+            return
+        body, status = extract_text(path, size_bytes, extension)
+        self.upsert_content(entry_id, body, status, mtime, size_bytes)
+
+    def upsert_content(
+        self,
+        entry_id: int,
+        body: str,
+        status: str,
+        mtime: int | None,
+        size_bytes: int | None,
+    ) -> None:
+        self.conn.execute(
+            """
+            INSERT INTO entry_content(
+                entry_id, body, status, source_mtime, source_size, extracted_at
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(entry_id) DO UPDATE SET
+                body = excluded.body,
+                status = excluded.status,
+                source_mtime = excluded.source_mtime,
+                source_size = excluded.source_size,
+                extracted_at = excluded.extracted_at
+            """,
+            (entry_id, body, status, mtime, size_bytes, now_ts()),
+        )
+        if not self.has_fts:
+            return
+        self._fts_delete(entry_id)
+        if body and status == "ok":
+            try:
+                self.conn.execute(
+                    "INSERT INTO entry_fts(rowid, body) VALUES (?, ?)",
+                    (entry_id, body),
+                )
+            except sqlite3.Error:
+                pass
+
+    def remove_from_catalog(self, entry_ids: list[int]) -> int:
+        """Drop one or more items from Kosh only.
+
+        If an item is a registered root, the registration is removed too so a
+        later rescan of that location does not come back. Nested files under a
+        still-registered parent can reappear on rescan. Original files stay.
+        """
+        unique: list[int] = []
+        seen: set[int] = set()
+        for eid in entry_ids:
+            if eid in seen:
+                continue
+            seen.add(eid)
+            unique.append(eid)
+        registration_ids: list[int] = []
+        nested_ids: list[int] = []
+        for eid in unique:
+            entry = self.get_entry(eid)
+            if not entry:
+                continue
+            reg = self.get_registration_by_key(entry.path_key)
+            if reg:
+                registration_ids.append(reg.id)
+            else:
+                nested_ids.append(eid)
+        removed = 0
+        for reg_id in dict.fromkeys(registration_ids):
+            self.delete_registration(reg_id)
+            removed += 1
+        for eid in nested_ids:
+            if self.get_entry(eid) is None:
+                continue
+            self.delete_entry(eid)
+            removed += 1
+        return removed
 
     def _entry_from_row(self, row: sqlite3.Row) -> Entry:
         keys = row.keys()
@@ -677,11 +830,9 @@ class Database:
 
         text = (query.text or "").strip()
         if text:
-            pattern = f"%{like_escape(text.casefold())}%"
-            where.append(
-                "(e.name_lower LIKE ? ESCAPE '\\' OR LOWER(e.path) LIKE ? ESCAPE '\\')"
-            )
-            params.extend([pattern, pattern])
+            clause, text_params = self._text_clause(query.mode, text)
+            where.append(clause)
+            params.extend(text_params)
 
         if query.path_contains:
             pattern = f"%{like_escape(query.path_contains.casefold())}%"
@@ -755,6 +906,51 @@ class Database:
         rows = self.conn.execute(select_sql, [*params, limit, offset]).fetchall()
         entries = [self._entry_from_row(r) for r in rows]
         return SearchPage(rows=entries, total=total, offset=offset, limit=limit)
+
+    def _text_clause(self, mode: str, text: str) -> tuple[str, list[Any]]:
+        pattern = f"%{like_escape(text.casefold())}%"
+        chosen = mode if mode in ("names", "names_tags", "contents", "all") else "all"
+        parts: list[str] = []
+        params: list[Any] = []
+        if chosen in ("names", "names_tags", "all"):
+            parts.append(
+                "(e.name_lower LIKE ? ESCAPE '\\' OR LOWER(e.path) LIKE ? ESCAPE '\\')"
+            )
+            params.extend([pattern, pattern])
+        if chosen in ("names_tags", "all"):
+            parts.append(
+                """EXISTS (
+                    SELECT 1 FROM entry_tags et
+                    JOIN tags t ON t.id = et.tag_id
+                    WHERE et.entry_id = e.id AND LOWER(t.name) LIKE ? ESCAPE '\\'
+                )"""
+            )
+            params.append(pattern)
+            parts.append("LOWER(IFNULL(u.description, '')) LIKE ? ESCAPE '\\'")
+            params.append(pattern)
+        if chosen in ("contents", "all"):
+            content_sql, content_params = self._content_clause(text, pattern)
+            parts.append(content_sql)
+            params.extend(content_params)
+        if not parts:
+            return ("1 = 1", [])
+        return "(" + " OR ".join(parts) + ")", params
+
+    def _content_clause(self, text: str, like_pattern: str) -> tuple[str, list[Any]]:
+        match = fts_match_query(text)
+        if self.has_fts and match:
+            return (
+                "e.id IN (SELECT rowid FROM entry_fts WHERE entry_fts MATCH ?)",
+                [match],
+            )
+        return (
+            """EXISTS (
+                SELECT 1 FROM entry_content c
+                WHERE c.entry_id = e.id AND c.status = 'ok'
+                  AND LOWER(c.body) LIKE ? ESCAPE '\\'
+            )""",
+            [like_pattern],
+        )
 
     def list_extensions(self) -> list[tuple[str, int]]:
         rows = self.conn.execute(

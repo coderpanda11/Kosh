@@ -1,4 +1,4 @@
-"""FileHub entry point."""
+"""Kosh entry point."""
 
 from __future__ import annotations
 

@@ -144,7 +144,7 @@ class DashboardView(ttk.Frame):
         if not recent:
             ttk.Label(
                 self.recent_box,
-                text="Nothing opened from FileHub yet.",
+                text="Nothing opened from Kosh yet.",
                 style="Muted.TLabel",
             ).pack(anchor="w")
         else:

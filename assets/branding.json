@@ -1,0 +1,7 @@
+{
+  "app_name": "Kosh",
+  "tagline": "A local collection of files",
+  "logo": "logo.png",
+  "logo_fallback": "logo.jpg",
+  "accent": "#1F6F8B"
+}

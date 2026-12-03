@@ -17,8 +17,19 @@ class DatabaseTests(TempDbTest):
                 "SELECT name FROM sqlite_master WHERE type='table'"
             )
         }
-        for table in ("entries", "registrations", "categories", "tags", "scans"):
+        for table in (
+            "entries",
+            "registrations",
+            "categories",
+            "tags",
+            "scans",
+            "entry_content",
+        ):
             self.assertIn(table, names)
+        version = self.db.conn.execute(
+            "SELECT MAX(version) FROM schema_migrations"
+        ).fetchone()[0]
+        self.assertGreaterEqual(int(version), 2)
         cats = [c.name for c in self.db.list_categories()]
         self.assertIn("Uncategorized", cats)
 

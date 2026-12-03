@@ -1,1 +1,1 @@
-"""Tkinter user interface for FileHub."""
+"""Tkinter user interface for Kosh."""

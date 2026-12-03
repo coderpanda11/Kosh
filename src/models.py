@@ -79,6 +79,7 @@ class DashboardStats:
 @dataclass(slots=True)
 class SearchQuery:
     text: str = ""
+    mode: str = "all"  # names | names_tags | contents | all
     kind: str | None = None  # 'file' | 'folder' | None
     extension: str | None = None
     category_id: int | None = None

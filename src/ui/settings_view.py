@@ -19,7 +19,7 @@ class SettingsView(ttk.Frame):
         ttk.Label(self, text="Settings", style="Heading.TLabel").pack(anchor="w")
         ttk.Label(
             self,
-            text="Preferences are stored in the portable data folder next to FileHub.",
+            text="Preferences are stored in the portable data folder next to Kosh.",
             style="Muted.TLabel",
         ).pack(anchor="w", pady=(0, 16))
 
@@ -52,8 +52,9 @@ class SettingsView(ttk.Frame):
 
         ttk.Label(
             self,
-            text="FileHub never connects to the internet. There are no online updates, "
-            "accounts, or telemetry settings.",
+            text="Kosh never connects to the internet. There are no online updates, "
+            "accounts, or telemetry settings. Forks can replace assets/logo.png and "
+            "edit assets/branding.json to change the name, tagline, and logo.",
             style="Muted.TLabel",
             wraplength=640,
         ).pack(anchor="w", pady=16)

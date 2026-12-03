@@ -32,7 +32,7 @@ class PerformanceTests(TempDbTest):
         self.db.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         size = self.db_path.stat().st_size
         print(
-            f"\n[FileHub perf] indexed_files={files} "
+            f"\n[Kosh perf] indexed_files={files} "
             f"index_s={index_s:.3f} search_s={search_s:.4f} "
             f"hits={page.total} db_bytes={size}"
         )
