@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+env/
+
+# FileHub runtime data (local catalogs, logs, backups)
+data/*.db
+data/*.db-wal
+data/*.db-shm
+data/*.json
+logs/*.log
+logs/*.log.*
+backups/*.db
+backups/*.bak
+
+# Packaging
+build/
+dist/
+*.spec
+
+# OS / editor
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/
+*.swp
